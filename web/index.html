@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>ContentAgent · 直播内容工作台</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="shell">
+    <div class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Content<span class="brand-accent">Agent</span></span></div>
+      <span class="top-divider"></span><span class="top-label">直播内容工作台</span>
+      <span class="runtime" id="runtime"><span></span>连接本地服务</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="heading">
+      <div><p class="eyebrow"><i></i> 直播决策台</p><h1>下一句，说什么？</h1><p class="intro">汇总弹幕、商品和直播进度，为主播生成即时话术与动作建议。</p></div>
+      <div class="metrics" aria-label="当前快照">
+        <div><span>当前阶段</span><strong id="stage">—</strong></div>
+        <div><span>距离切换</span><strong id="remaining">—</strong></div>
+      </div>
+    </section>
+
+    <nav class="presets" aria-label="直播样例">
+      <span class="preset-caption">选择样例</span>
+      <button class="preset" type="button" data-example="questions" aria-pressed="false">高频弹幕</button>
+      <button class="preset" type="button" data-example="conflict" aria-pressed="false">流程冲突</button>
+      <button class="preset" type="button" data-example="compliance" aria-pressed="false">违规替换</button>
+      <span class="session-id">会话 <strong id="session-id"></strong></span>
+    </nav>
+
+    <div class="workspace">
+      <section class="panel input-panel" aria-labelledby="input-title">
+        <div class="panel-head"><div><p class="panel-kicker">INPUT / JSON</p><h2 id="input-title">直播快照</h2></div><button id="format" class="light-button" type="button">格式化</button></div>
+        <label class="visually-hidden" for="payload">直播快照 JSON</label>
+        <textarea id="payload" spellcheck="false" autocomplete="off" placeholder="在这里输入直播快照 JSON"></textarea>
+        <div class="input-footer"><button class="run" id="run" type="button">运行决策 <span aria-hidden="true">→</span></button><span class="shortcut">Ctrl / ⌘ + Enter</span></div>
+        <p class="message" id="message" role="status" hidden></p>
+      </section>
+
+      <section class="panel result-panel" aria-labelledby="result-title">
+        <div class="panel-head"><div><p class="panel-kicker">OUTPUT / HOST CUE</p><h2 id="result-title">主播指令</h2></div><button id="copy" class="light-button" type="button" disabled>复制话术</button></div>
+        <p class="empty" id="empty">运行决策后，话术和动作建议会显示在这里。</p>
+        <div id="result" hidden aria-live="polite">
+          <div class="script-card">
+            <div class="script-head"><span>建议话术</span><div><span class="tag" id="priority"></span><span class="tag" id="compliance"></span></div></div>
+            <p id="script"></p>
+          </div>
+          <dl class="fields">
+            <div><dt>动作建议</dt><dd id="action"></dd></div>
+            <div><dt>触发依据</dt><dd id="reason"></dd></div>
+            <div id="conflict-row" hidden><dt>冲突处理</dt><dd id="conflict"></dd></div>
+            <div id="findings-row" hidden><dt>合规命中</dt><dd id="findings"></dd></div>
+            <div id="session-row" hidden><dt>本场会话</dt><dd id="session-summary"></dd></div>
+          </dl>
+          <details id="trace" class="trace"><summary>查看候选得分</summary><ol id="candidates"></ol></details>
+          <details class="trace"><summary>查看完整 JSON</summary><pre id="raw"></pre></details>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
