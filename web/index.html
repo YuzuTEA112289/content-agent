@@ -32,6 +32,14 @@
       <button class="preset" type="button" data-example="compliance" aria-pressed="false">违规替换</button>
       <span class="session-id">会话 <strong id="session-id"></strong></span>
     </nav>
+    <section class="live-panel" aria-label="实时直播采集">
+      <label for="live-url">直播数据源</label>
+      <input id="live-url" type="url" placeholder="http://127.0.0.1:9000/live/snapshot">
+      <button id="live-connect" class="light-button" type="button">连接采集源</button>
+      <button id="live-capture" class="light-button" type="button" disabled>立即采集</button>
+      <label class="auto-live"><input id="live-auto" type="checkbox" disabled> 每3秒采集</label>
+      <span id="live-status">未连接</span>
+    </section>
 
     <div class="workspace">
       <section class="panel input-panel" aria-labelledby="input-title">

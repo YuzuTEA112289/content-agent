@@ -12,6 +12,7 @@
 | 大模型适配 | `llm.py` · `ChatCompletions.draft(stage, question, points) -> str \| None` | 用 Prompt 让模型从已审核要点中编排口播，验证结构，失败时交由离线规则生成 |
 | 合规约束 | `compliance.py` · `Compliance.review(text) -> Review` | 审核原稿、产品话术、最终话术和动作；按规则替换命中内容并复核 |
 | 展示和适配 | `server.py`、`__main__.py`、`web/` | 提供 HTTP、CLI 和 Web 界面；共用同一个决策入口 |
+| 实时采集 | `live.py` · `LiveCapture`、`HttpSnapshotAdapter` | 从平台桥接地址拉取标准快照，或接收平台采集代理推送 |
 | 会话聚合 | `session.py` · `SessionStore` | 按可选会话 ID 累计重复话题、合规拦截轮次和决策轨迹 |
 
 ## 数据流

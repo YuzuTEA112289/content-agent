@@ -9,6 +9,7 @@ const presets = Array.from(document.querySelectorAll(".preset"));
 let requestNumber = 0;
 let lastScript = "";
 const sessionId = "web-" + Date.now().toString(36);
+let liveTimer = null;
 byId("session-id").textContent = sessionId;
 
 function report(text = "", error = false) {
@@ -161,6 +162,47 @@ copy.addEventListener("click", async () => {
   } catch {
     report("复制失败，可选中建议话术后手动复制。", true);
   }
+});
+async function captureLive() {
+  try {
+    const data = await readJSON("/api/live/capture", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ 会话ID: sessionId }),
+    });
+    render(data);
+    report("已采集实时快照并生成指令。");
+  } catch (error) {
+    report(error.message, true);
+  }
+}
+byId("live-connect").addEventListener("click", async () => {
+  const url = byId("live-url").value.trim();
+  if (!url) {
+    report("请输入直播平台桥接的实时快照地址。", true);
+    return;
+  }
+  try {
+    await readJSON("/api/live/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ 会话ID: sessionId, 地址: url }),
+    });
+    byId("live-status").textContent = "已连接";
+    byId("live-capture").disabled = false;
+    byId("live-auto").disabled = false;
+    report("实时采集源已连接。");
+  } catch (error) {
+    report(error.message, true);
+  }
+});
+byId("live-capture").addEventListener("click", captureLive);
+byId("live-auto").addEventListener("change", (event) => {
+  if (liveTimer) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+  if (event.target.checked) liveTimer = setInterval(captureLive, 3000);
 });
 readJSON("/health").then((health) => {
   byId("runtime").lastChild.textContent = health.模型已配置 ? "模型已配置" : "离线规则模式";

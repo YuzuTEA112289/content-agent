@@ -19,6 +19,7 @@ from content_agent.models import InputError
 from content_agent.server import Handler
 from content_agent.strategy import Strategy
 from content_agent.session import SessionStore
+from content_agent.live import LiveCapture, HttpSnapshotAdapter
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -194,6 +195,60 @@ class AgentTests(unittest.TestCase):
             with urlopen(fixture.url + "/api/sessions/live-001/report", timeout=3) as response:
                 report = json.load(response)
             self.assertEqual(len(report["决策轨迹"]), 1)
+
+    def test_live_capture_adapter_and_http_ingest(self):
+        class SnapshotSource(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(sample("questions")).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        live = LiveCapture()
+        sessions = SessionStore()
+        with ServerFixture(SnapshotSource) as source:
+            adapter = HttpSnapshotAdapter(source.url)
+            self.assertEqual(adapter.fetch()["弹幕数据"]["最近30条弹幕"][0], "油皮能用吗？")
+
+            with ServerFixture(partial(
+                QuietHandler, agent=self.agent, sessions=sessions, live=live
+            )) as fixture:
+                connect = Request(
+                    fixture.url + "/api/live/connect",
+                    data=json.dumps({
+                        "会话ID": "live-001",
+                        "地址": source.url,
+                    }).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(connect, timeout=3) as response:
+                    status = json.load(response)
+                self.assertEqual(status["采集状态"], "已连接")
+
+                capture = Request(
+                    fixture.url + "/api/live/capture",
+                    data=json.dumps({"会话ID": "live-001"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(capture, timeout=3) as response:
+                    result = json.load(response)
+                self.assertEqual(result["会话摘要"]["决策轮次"], 1)
+
+                ingest = Request(
+                    fixture.url + "/api/live/ingest",
+                    data=json.dumps({
+                        "会话ID": "live-002",
+                        **sample("conflict"),
+                    }).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(ingest, timeout=3) as response:
+                    ingested = json.load(response)
+                self.assertIn("实时指令", ingested)
 
     def test_model_protocol_and_invalid_response_fallback(self):
         received = []

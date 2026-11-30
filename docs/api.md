@@ -10,6 +10,11 @@
 | `POST /api/decide` | 接收一个直播快照，要求 `Content-Type: application/json` |
 | `GET /api/sessions/{session_id}` | 查询会话累计摘要 |
 | `GET /api/sessions/{session_id}/report` | 查询会话摘要和最近决策轨迹 |
+| `POST /api/live/connect` | 配置直播平台桥接地址 |
+| `POST /api/live/capture` | 拉取一次实时快照并立即决策 |
+| `POST /api/live/ingest` | 平台回调或采集代理推送实时快照 |
+| `POST /api/live/disconnect` | 断开会话采集源 |
+| `GET /api/live/status/{session_id}` | 查询采集状态 |
 
 ## 输入
 
@@ -37,6 +42,20 @@
 兼容 `直播阶段`、`产品数据`、`最近弹幕`、`当前在线人数` 等常见别名。完整请求体见 `examples/`。
 
 可选字段 `会话ID` 用于将连续快照归入同一场直播。会话只保存在服务进程内，重启后清空；会话数据可用于累计重复话题、合规拦截次数和决策轨迹。
+
+实时采集要求直播平台提供一个标准快照桥接接口。连接示例：
+
+```bash
+curl -s http://127.0.0.1:8000/api/live/connect \
+  -H 'Content-Type: application/json' \
+  -d '{"会话ID":"live-001","地址":"http://127.0.0.1:9000/live/snapshot"}'
+
+curl -s http://127.0.0.1:8000/api/live/capture \
+  -H 'Content-Type: application/json' \
+  -d '{"会话ID":"live-001"}'
+```
+
+采集地址每次拉取的响应必须是项目定义的直播快照格式。平台 SDK、账号登录和原始弹幕协议应由平台桥接服务负责，本项目不直接存储平台凭据。
 
 ```bash
 curl -s http://127.0.0.1:8000/api/decide \
