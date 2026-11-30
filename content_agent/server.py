@@ -149,14 +149,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(status, {"错误": str(exc)})
             return
 
-        result = self.agent.decide(data)
-        session_id = data.get("会话ID") if isinstance(data, dict) else None
-        if session_id is not None:
-            try:
+        try:
+            result = self.agent.decide(data)
+            session_id = data.get("会话ID") if isinstance(data, dict) else None
+            if session_id is not None:
                 result["会话摘要"] = self.sessions.record(session_id, data, result)
-            except ValueError as exc:
-                self.send_json(400, {"错误": str(exc)})
-                return
+        except (InputError, ValueError, RecursionError) as exc:
+            self.send_json(400, {"错误": str(exc)})
+            return
         self.send_json(200, result)
 
 
