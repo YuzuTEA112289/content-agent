@@ -228,6 +228,8 @@ class AgentTests(unittest.TestCase):
                 with urlopen(connect, timeout=3) as response:
                     status = json.load(response)
                 self.assertEqual(status["采集状态"], "已连接")
+                self.assertEqual(status["快照校验"], "通过")
+                self.assertTrue(status["最近成功时间"])
 
                 capture = Request(
                     fixture.url + "/api/live/capture",
@@ -237,6 +239,10 @@ class AgentTests(unittest.TestCase):
                 with urlopen(capture, timeout=3) as response:
                     result = json.load(response)
                 self.assertEqual(result["会话摘要"]["决策轮次"], 1)
+                with urlopen(fixture.url + "/api/live/status/live-001", timeout=3) as response:
+                    live_status = json.load(response)
+                self.assertEqual(live_status["快照校验"], "通过")
+                self.assertTrue(live_status["已接收快照"])
 
                 ingest = Request(
                     fixture.url + "/api/live/ingest",
@@ -249,6 +255,47 @@ class AgentTests(unittest.TestCase):
                 with urlopen(ingest, timeout=3) as response:
                     ingested = json.load(response)
                 self.assertIn("实时指令", ingested)
+
+                disconnect = Request(
+                    fixture.url + "/api/live/disconnect",
+                    data=json.dumps({"会话ID": "live-001"}).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urlopen(disconnect, timeout=3) as response:
+                    status = json.load(response)
+                self.assertEqual(status["采集状态"], "已断开")
+
+    def test_live_connect_rejects_invalid_snapshot(self):
+        class InvalidSnapshotSource(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = '{"直播状态":{"计划讲解时长":0}}'.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        with ServerFixture(InvalidSnapshotSource) as source:
+            live = LiveCapture()
+            with ServerFixture(partial(
+                QuietHandler, agent=self.agent, live=live
+            )) as fixture:
+                connect = Request(
+                    fixture.url + "/api/live/connect",
+                    data=json.dumps({
+                        "会话ID": "live-invalid",
+                        "地址": source.url,
+                    }).encode(),
+                    headers={"Content-Type": "application/json"},
+                )
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(connect, timeout=3)
+                self.assertEqual(error.exception.code, 400)
+                self.assertIn("快照字段校验失败", error.exception.read().decode())
+                error.exception.close()
+                self.assertEqual(live.status("live-invalid")["采集状态"], "未连接")
 
     def test_model_protocol_and_invalid_response_fallback(self):
         received = []

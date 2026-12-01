@@ -171,11 +171,26 @@ async function captureLive() {
       body: JSON.stringify({ 会话ID: sessionId }),
     });
     render(data);
+    await refreshLiveStatus();
     report("已采集实时快照并生成指令。");
   } catch (error) {
+    byId("live-status").textContent = "采集失败";
     report(error.message, true);
   }
 }
+
+async function refreshLiveStatus() {
+  const status = await readJSON("/api/live/status/" + sessionId);
+  const details = [status.采集状态, "快照校验" + status.快照校验];
+  if (status.最近错误) details.push(status.最近错误);
+  byId("live-status").textContent = details.join(" · ");
+  const connected = status.采集状态 === "已连接";
+  byId("live-capture").disabled = !connected;
+  byId("live-disconnect").disabled = !connected;
+  byId("live-auto").disabled = !connected;
+  return status;
+}
+
 byId("live-connect").addEventListener("click", async () => {
   const url = byId("live-url").value.trim();
   if (!url) {
@@ -183,20 +198,46 @@ byId("live-connect").addEventListener("click", async () => {
     return;
   }
   try {
-    await readJSON("/api/live/connect", {
+    const config = { 会话ID: sessionId, 地址: url };
+    const apiKey = byId("live-api-key").value;
+    if (apiKey) config.API密钥 = apiKey;
+    const status = await readJSON("/api/live/connect", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ 会话ID: sessionId, 地址: url }),
+      body: JSON.stringify(config),
     });
-    byId("live-status").textContent = "已连接";
+    byId("live-status").textContent = status.采集状态 + " · 快照校验" + status.快照校验;
     byId("live-capture").disabled = false;
+    byId("live-disconnect").disabled = false;
     byId("live-auto").disabled = false;
-    report("实时采集源已连接。");
+    report("桥接服务连接成功，快照格式校验通过。");
   } catch (error) {
+    byId("live-status").textContent = "连接失败";
     report(error.message, true);
   }
 });
 byId("live-capture").addEventListener("click", captureLive);
+byId("live-disconnect").addEventListener("click", async () => {
+  if (liveTimer) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+  byId("live-auto").checked = false;
+  try {
+    const status = await readJSON("/api/live/disconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ 会话ID: sessionId }),
+    });
+    byId("live-status").textContent = status.采集状态;
+    byId("live-capture").disabled = true;
+    byId("live-disconnect").disabled = true;
+    byId("live-auto").disabled = true;
+    report("实时采集源已断开。");
+  } catch (error) {
+    report(error.message, true);
+  }
+});
 byId("live-auto").addEventListener("change", (event) => {
   if (liveTimer) {
     clearInterval(liveTimer);

@@ -35,10 +35,13 @@
     <section class="live-panel" aria-label="实时直播采集">
       <label for="live-url">直播数据源</label>
       <input id="live-url" type="url" placeholder="http://127.0.0.1:9000/live/snapshot">
+      <label class="visually-hidden" for="live-api-key">桥接服务 API 密钥</label>
+      <input id="live-api-key" type="password" autocomplete="off" placeholder="API 密钥（可选）">
       <button id="live-connect" class="light-button" type="button">连接采集源</button>
       <button id="live-capture" class="light-button" type="button" disabled>立即采集</button>
+      <button id="live-disconnect" class="light-button" type="button" disabled>断开</button>
       <label class="auto-live"><input id="live-auto" type="checkbox" disabled> 每3秒采集</label>
-      <span id="live-status">未连接</span>
+      <span id="live-status" role="status" aria-live="polite">未连接</span>
     </section>
 
     <div class="workspace">

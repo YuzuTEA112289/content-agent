@@ -10,7 +10,7 @@
 | `POST /api/decide` | 接收一个直播快照，要求 `Content-Type: application/json` |
 | `GET /api/sessions/{session_id}` | 查询会话累计摘要 |
 | `GET /api/sessions/{session_id}/report` | 查询会话摘要和最近决策轨迹 |
-| `POST /api/live/connect` | 配置直播平台桥接地址 |
+| `POST /api/live/connect` | 拉取并校验一份快照后连接直播平台桥接地址 |
 | `POST /api/live/capture` | 拉取一次实时快照并立即决策 |
 | `POST /api/live/ingest` | 平台回调或采集代理推送实时快照 |
 | `POST /api/live/disconnect` | 断开会话采集源 |
@@ -48,14 +48,16 @@
 ```bash
 curl -s http://127.0.0.1:8000/api/live/connect \
   -H 'Content-Type: application/json' \
-  -d '{"会话ID":"live-001","地址":"http://127.0.0.1:9000/live/snapshot"}'
+  -d '{"会话ID":"live-001","地址":"http://127.0.0.1:9000/live/snapshot","API密钥":"optional-bridge-token"}'
 
 curl -s http://127.0.0.1:8000/api/live/capture \
   -H 'Content-Type: application/json' \
   -d '{"会话ID":"live-001"}'
 ```
 
-采集地址每次拉取的响应必须是项目定义的直播快照格式。平台 SDK、账号登录和原始弹幕协议应由平台桥接服务负责，本项目不直接存储平台凭据。
+连接时会先对桥接地址发起一次 GET 请求，并校验返回的 JSON 是否符合直播快照字段要求；通过后才记为已连接。后续每次拉取也会重新校验。可选的 `API密钥` 会作为 `Authorization: Bearer ...` 请求头发送给桥接服务；项目不会把该密钥写入会话报告。状态接口返回 `采集状态`、`快照校验`、`最近成功时间` 和 `最近错误`。
+
+采集地址每次拉取的响应必须是项目定义的直播快照格式。平台 SDK、账号登录、授权和原始弹幕协议应由平台桥接服务负责；本项目不接受直播间页面链接，也不直接存储平台凭据。
 
 ```bash
 curl -s http://127.0.0.1:8000/api/decide \

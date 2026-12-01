@@ -48,7 +48,7 @@ h1 { font-size: clamp(32px, 5vw, 53px); margin: 0; line-height: 1.17; letter-spa
 .session-id { margin-left: auto; color: var(--muted); font-size: 11px; }
 .session-id strong { color: var(--ink); font-family: ui-monospace, monospace; }
 .live-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 21px; color: var(--muted); font-size: 12px; }
-.live-panel input[type="url"] { min-width: 260px; flex: 1; border: 1px solid #d4e0d4; border-radius: 7px; padding: 8px 10px; background: #fff; }
+.live-panel input[type="url"], .live-panel input[type="password"] { min-width: 220px; flex: 1; border: 1px solid #d4e0d4; border-radius: 7px; padding: 8px 10px; background: #fff; }
 .auto-live { display: inline-flex; align-items: center; gap: 5px; }
 .workspace { display: grid; grid-template-columns: minmax(0, .91fr) minmax(0, 1.09fr); align-items: start; gap: 18px; }
 .panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 23px; box-shadow: 0 6px 22px #23493809; min-width: 0; }
