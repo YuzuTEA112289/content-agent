@@ -3,12 +3,19 @@
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .models import InputError
 from .session import SessionStore
-from .live import LiveCapture, LiveSourceError
+from .live import (
+    DouyinCommentReceiver,
+    DouyinWebhookAuthError,
+    DouyinWebhookPayloadError,
+    LiveCapture,
+    LiveSourceError,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +39,7 @@ class Handler(BaseHTTPRequestHandler):
         self.agent = agent
         self.sessions = kwargs.pop("sessions", SessionStore())
         self.live = kwargs.pop("live", LiveCapture())
+        self.douyin_comments = kwargs.pop("douyin_comments", None)
         super().__init__(*args, **kwargs)
 
     def setup(self):
@@ -59,6 +67,14 @@ class Handler(BaseHTTPRequestHandler):
                 "模型已配置": self.agent.model is not None,
                 "活跃会话数": self.sessions.active_count(),
             })
+        elif route == "/api/live/douyin/snapshot":
+            receiver = self.douyin_comments
+            if receiver is None:
+                self.send_json(503, {"错误": "抖音评论回调尚未配置"})
+            elif not receiver.authorize_snapshot(self.headers.get("Authorization", "")):
+                self.send_json(401, {"错误": "抖音快照 API 密钥无效"})
+            else:
+                self.send_json(200, receiver.take_snapshot())
         elif route.startswith("/api/live/status/"):
             session_id = route.rsplit("/", 1)[-1]
             try:
@@ -98,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/live/disconnect",
             "/api/live/capture",
             "/api/live/ingest",
+            "/api/live/douyin/callback",
         ):
             self.send_json(404, {"错误": "路由不存在"})
             return
@@ -114,8 +131,25 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_BODY:
             self.send_json(413, {"错误": f"请求体不能超过 {MAX_BODY} 字节"})
             return
+        body = self.rfile.read(length)
+        if route == "/api/live/douyin/callback":
+            receiver = self.douyin_comments
+            if receiver is None:
+                self.send_json(503, {"错误": "抖音评论回调尚未配置"})
+                return
+            try:
+                count = receiver.receive(self.headers, body)
+            except DouyinWebhookAuthError as exc:
+                self.send_json(401, {"错误": str(exc)})
+            except DouyinWebhookPayloadError as exc:
+                self.send_json(400, {"错误": str(exc)})
+            except LiveSourceError as exc:
+                self.send_json(400, {"错误": str(exc)})
+            else:
+                self.send_json(200, {"接收评论数": count})
+            return
         try:
-            data = json.loads(self.rfile.read(length).decode("utf-8-sig"))
+            data = json.loads(body.decode("utf-8-sig"))
         except (UnicodeDecodeError, ValueError, RecursionError) as exc:
             error = str(exc) if isinstance(exc, InputError) else "请求体必须是有效的 UTF-8 JSON"
             self.send_json(400, {"错误": error})
@@ -163,7 +197,29 @@ class Handler(BaseHTTPRequestHandler):
 def run(agent, host, port):
     sessions = SessionStore()
     live = LiveCapture()
-    with ThreadingHTTPServer((host, port), partial(Handler, agent=agent, sessions=sessions, live=live)) as server:
+    douyin_settings = (
+        os.environ.get("DOUYIN_CALLBACK_SECRET", ""),
+        os.environ.get("DOUYIN_ROOM_ID", ""),
+        os.environ.get("DOUYIN_SNAPSHOT_API_KEY", ""),
+    )
+    if any(douyin_settings) and not all(douyin_settings):
+        raise ValueError(
+            "启用抖音评论回调时，必须同时设置 "
+            "DOUYIN_CALLBACK_SECRET、DOUYIN_ROOM_ID 和 DOUYIN_SNAPSHOT_API_KEY"
+        )
+    douyin_comments = None
+    if all(douyin_settings):
+        douyin_comments = DouyinCommentReceiver(*douyin_settings)
+    with ThreadingHTTPServer(
+        (host, port),
+        partial(
+            Handler,
+            agent=agent,
+            sessions=sessions,
+            live=live,
+            douyin_comments=douyin_comments,
+        ),
+    ) as server:
         address, bound_port = server.server_address
         print(f"ContentAgent → http://{address}:{bound_port}", flush=True)
         server.serve_forever()

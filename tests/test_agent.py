@@ -1,4 +1,6 @@
 import json
+import base64
+import hashlib
 from pathlib import Path
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +21,12 @@ from content_agent.models import InputError
 from content_agent.server import Handler
 from content_agent.strategy import Strategy
 from content_agent.session import SessionStore
-from content_agent.live import LiveCapture, HttpSnapshotAdapter
+from content_agent.live import (
+    DouyinCommentReceiver,
+    DouyinWebhookAuthError,
+    LiveCapture,
+    HttpSnapshotAdapter,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +34,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def sample(name):
     return json.loads((ROOT / "examples" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def sign_douyin_callback(headers, body, secret):
+    keys = ("x-msg-type", "x-nonce-str", "x-roomid", "x-timestamp")
+    canonical = "&".join(f"{key}={headers[key]}" for key in sorted(keys)).encode("utf-8")
+    return base64.b64encode(
+        hashlib.md5(
+            canonical + body + secret.encode("ascii"),
+            usedforsecurity=False,
+        ).digest()
+    ).decode("ascii")
 
 
 class ServerFixture:
@@ -296,6 +314,93 @@ class AgentTests(unittest.TestCase):
                 self.assertIn("快照字段校验失败", error.exception.read().decode())
                 error.exception.close()
                 self.assertEqual(live.status("live-invalid")["采集状态"], "未连接")
+
+    def test_douyin_comment_callback_verifies_signature_deduplicates_and_builds_snapshot(self):
+        secret = "local-test-secret"
+        receiver = DouyinCommentReceiver(secret, "room-001", "snapshot-test-key-123")
+        headers = {
+            "x-msg-type": "live_comment",
+            "x-nonce-str": "nonce-1",
+            "x-roomid": "room-001",
+            "x-timestamp": "1720000000000",
+        }
+        body = json.dumps([{
+            "msg_id": "comment-1",
+            "content": "能介绍一下这款产品吗？",
+            "nickname": "不应保存的昵称",
+            "sec_openid": "not-needed",
+        }], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        headers["x-signature"] = sign_douyin_callback(headers, body, secret)
+
+        self.assertEqual(receiver.receive(headers, body), 1)
+        self.assertEqual(receiver.receive(headers, body), 0)
+        snapshot = receiver.take_snapshot()
+        self.assertEqual(snapshot["弹幕数据"]["最近弹幕"], ["能介绍一下这款产品吗？"])
+        self.assertNotIn("nickname", json.dumps(snapshot))
+        with self.assertRaises(DouyinWebhookAuthError):
+            receiver.receive(headers, body + b" ")
+        self.assertEqual(receiver.take_snapshot()["弹幕数据"]["最近弹幕"], [])
+
+    def test_douyin_webhook_http_routes_require_valid_auth_and_return_snapshot(self):
+        secret = "local-test-secret"
+        receiver = DouyinCommentReceiver(secret, "room-001", "snapshot-test-key-123")
+        headers = {
+            "x-msg-type": "live_comment",
+            "x-nonce-str": "nonce-2",
+            "x-roomid": "room-001",
+            "x-timestamp": "1720000000000",
+        }
+        body = json.dumps([{
+            "msg_id": "comment-2",
+            "content": "库存还有吗？",
+        }], ensure_ascii=False).encode("utf-8")
+        headers["x-signature"] = sign_douyin_callback(headers, body, secret)
+        live = LiveCapture()
+
+        with ServerFixture(partial(
+            QuietHandler,
+            agent=self.agent,
+            live=live,
+            douyin_comments=receiver,
+        )) as fixture:
+            callback = Request(
+                fixture.url + "/api/live/douyin/callback",
+                data=body,
+                headers={"Content-Type": "application/json", **headers},
+            )
+            with urlopen(callback, timeout=3) as response:
+                self.assertEqual(json.load(response), {"接收评论数": 1})
+
+            snapshot_url = fixture.url + "/api/live/douyin/snapshot"
+            with self.assertRaises(HTTPError) as error:
+                urlopen(snapshot_url, timeout=3)
+            self.assertEqual(error.exception.code, 401)
+            error.exception.close()
+
+            connect = Request(
+                fixture.url + "/api/live/connect",
+                data=json.dumps({
+                    "会话ID": "douyin-live",
+                    "地址": snapshot_url,
+                    "API密钥": "snapshot-test-key-123",
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urlopen(connect, timeout=3) as response:
+                self.assertEqual(json.load(response)["采集状态"], "已连接")
+
+            capture = Request(
+                fixture.url + "/api/live/capture",
+                data=json.dumps({"会话ID": "douyin-live"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urlopen(capture, timeout=3) as response:
+                result = json.load(response)
+            self.assertEqual(result["会话摘要"]["决策轮次"], 1)
+            self.assertEqual(
+                live.latest("douyin-live")["弹幕数据"]["最近弹幕"],
+                ["库存还有吗？"],
+            )
 
     def test_model_protocol_and_invalid_response_fallback(self):
         received = []

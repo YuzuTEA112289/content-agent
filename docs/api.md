@@ -13,6 +13,8 @@
 | `POST /api/live/connect` | 拉取并校验一份快照后连接直播平台桥接地址 |
 | `POST /api/live/capture` | 拉取一次实时快照并立即决策 |
 | `POST /api/live/ingest` | 平台回调或采集代理推送实时快照 |
+| `POST /api/live/douyin/callback` | 接收并验签抖音官方 `live_comment` 回调 |
+| `GET /api/live/douyin/snapshot` | 拉取已验签的新评论作为 ContentAgent 快照 |
 | `POST /api/live/disconnect` | 断开会话采集源 |
 | `GET /api/live/status/{session_id}` | 查询采集状态 |
 
@@ -57,7 +59,23 @@ curl -s http://127.0.0.1:8000/api/live/capture \
 
 连接时会先对桥接地址发起一次 GET 请求，并校验返回的 JSON 是否符合直播快照字段要求；通过后才记为已连接。后续每次拉取也会重新校验。可选的 `API密钥` 会作为 `Authorization: Bearer ...` 请求头发送给桥接服务；项目不会把该密钥写入会话报告。状态接口返回 `采集状态`、`快照校验`、`最近成功时间` 和 `最近错误`。
 
-采集地址每次拉取的响应必须是项目定义的直播快照格式。平台 SDK、账号登录、授权和原始弹幕协议应由平台桥接服务负责；本项目不接受直播间页面链接，也不直接存储平台凭据。
+采集地址每次拉取的响应必须是项目定义的直播快照格式。除下方说明的抖音官方评论回调外，其他平台 SDK、账号登录、授权和数据类型应由平台桥接服务负责；本项目不接受直播间页面链接，也不直接存储平台凭据。
+
+## 抖音官方评论回调
+
+通过以下环境变量启用回调。三个配置必须同时设置；签名密钥应与抖音控制台的推送签名密钥一致，直播间 ID 用于拒绝其他房间的回调。快照 API 密钥用于保护内部快照读取接口，不要复用或公开平台签名密钥。
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `DOUYIN_CALLBACK_SECRET` | 平台推送签名密钥，1–99 个 ASCII 字符 |
+| `DOUYIN_ROOM_ID` | 唯一允许接收的直播间 ID |
+| `DOUYIN_SNAPSHOT_API_KEY` | `GET /api/live/douyin/snapshot` 的 Bearer 密钥，至少 16 个字符 |
+
+抖音控制台回调地址需指向可公网访问的 HTTPS URL：`https://<域名>/api/live/douyin/callback`。服务端先检查 `x-msg-type`、`x-nonce-str`、`x-roomid`、`x-timestamp` 和 `x-signature`，再对收到的原始 UTF-8 请求体按抖音文档规则计算 MD5/Base64 签名；签名或房间不匹配返回 401，数据格式错误返回 400。合法回调快速返回 200，评论按 `msg_id` 去重，只保留评论文本，不保存昵称、头像或用户标识。
+
+在工作台的实时采集配置中，快照地址填 `http://127.0.0.1:8000/api/live/douyin/snapshot`，API 密钥填 `DOUYIN_SNAPSHOT_API_KEY`。每次快照读取会取出新评论，最多缓冲 200 条待处理评论；没有新评论时返回空评论数组。事件缓冲和去重记录只保存在内存中，服务重启会清空。
+
+此能力依赖抖音直播玩法的评论互动数据权限、已上传且在直播间挂载的玩法版本，以及控制台中的回调配置；本项目不会自动申请权限或调用启动任务 API。官方能力只推送符合特殊指令/关键词条件的评论，可能重复或丢失；不提供在线人数或商品库存。对应平台文档：[评论互动能力](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/jierushuoming/hudongshuju/pinglunshuju)、[数据开放说明](https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/server/live-room-scope/data-open/data-open-desc)。
 
 ```bash
 curl -s http://127.0.0.1:8000/api/decide \
@@ -89,9 +107,11 @@ Windows PowerShell 可使用 `curl.exe` 并把命令写在一行。CLI 可直接
 | --- | --- |
 | 200 | 请求成功 |
 | 400 | JSON 或字段校验失败 |
+| 401 | 抖音回调签名/直播间不匹配，或快照 API 密钥无效 |
 | 404 | 路径不存在 |
 | 411 | 缺少合法的 Content-Length |
 | 413 | 请求体超过 256 KiB |
 | 415 | 接口收到其他媒体类型 |
+| 503 | 抖音评论回调尚未配置 |
 
 错误响应形如 `{"错误":"计划讲解时长必须大于 0"}`。CLI 输入错误返回退出码 2。
