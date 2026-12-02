@@ -83,10 +83,10 @@ Windows PowerShell 启动前设置配置（请替换为控制台中配置的房�
 $env:DOUYIN_ROOM_ID = "<直播间ID>"
 $env:DOUYIN_CALLBACK_SECRET = "<平台回调签名密钥>"
 $env:DOUYIN_SNAPSHOT_API_KEY = "<至少16字符的随机密钥>"
-python -m content_agent serve --host 0.0.0.0 --port 8000
+python -m content_agent serve --host 127.0.0.1 --port 8000
 ```
 
-将抖音控制台的回调 URL 配置为 `https://<你的域名>/api/live/douyin/callback`，由 HTTPS 反向代理转发到本服务。工作台连接实时采集时，快照地址使用 `http://127.0.0.1:8000/api/live/douyin/snapshot`，API 密钥填写 `DOUYIN_SNAPSHOT_API_KEY`。每次采集会取出新收到的评论；缓冲区最多保留 200 条待处理评论。
+将抖音控制台的回调 URL 配置为 `https://<你的域名>/api/live/douyin/callback`，由 HTTPS 反向代理或安全隧道只转发该回调路径到本服务；不要直接把本地 8000 端口暴露到公网。工作台连接实时采集时，快照地址使用 `http://127.0.0.1:8000/api/live/douyin/snapshot`，API 密钥填写 `DOUYIN_SNAPSHOT_API_KEY`。每次采集会取出新收到的评论；缓冲区最多保留 200 条待处理评论。
 
 ## 文档
 
